@@ -1,7 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 
 import { refreshDashboard } from "@/app/actions";
@@ -9,15 +9,29 @@ import { Button } from "@/components/ui/button";
 
 /**
  * Manual refresh control. Runs the server action (cache invalidation +
- * upstream refetch), then refreshes the route so server components re-render.
+ * upstream refetch for the active handle), then refreshes the route so server
+ * components re-render.
  */
-export function RefreshButton({ label = "Refresh" }: { label?: string }) {
+export function RefreshButton({
+  handle,
+  label = "Refresh",
+}: {
+  handle?: string;
+  label?: string;
+}) {
   const router = useRouter();
+  const params = useParams<{ handle?: string }>();
   const [isPending, startTransition] = useTransition();
+
+  const resolvedHandle =
+    handle ??
+    (typeof params?.handle === "string"
+      ? decodeURIComponent(params.handle)
+      : undefined);
 
   const handleClick = () => {
     startTransition(async () => {
-      await refreshDashboard();
+      await refreshDashboard(resolvedHandle);
       router.refresh();
     });
   };

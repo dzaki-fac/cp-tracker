@@ -54,7 +54,14 @@ interface CachedPayload {
   expiresAt: number;
 }
 
-let cached: CachedPayload | null = null;
+/** Maximum number of distinct handles retained in the in-memory TTL cache. */
+const MAX_CACHED_HANDLES = 50;
+
+const cachedByHandle = new Map<string, CachedPayload>();
+
+function normalizeHandleKey(handle: string): string {
+  return handle.trim().toLowerCase();
+}
 
 /** Aggregate raw API parts into the normalized dashboard payload. */
 function aggregate(parts: {
@@ -170,7 +177,7 @@ function aggregate(parts: {
 
     cumulative: buildCumulativeSeries(solved, nowMs),
 
-    ratingHistory: buildRatingHistory(ratingHistory),
+    ratingHistory: buildRatingHistory(ratingHistory, submissions),
     solvedProblems: solved,
 
     activeDays,
@@ -201,22 +208,38 @@ export async function getDashboardData(
   await connection();
   const now = Date.now();
 
-  if (cached && cached.data.handle === handle && now < cached.expiresAt) {
-    return { data: cached.data, ageMs: now - cached.fetchedAt };
+  const normalizedHandle = handle.trim();
+  const cacheKey = normalizeHandleKey(normalizedHandle);
+  const entry = cachedByHandle.get(cacheKey);
+
+  if (entry && now < entry.expiresAt) {
+    return { data: entry.data, ageMs: now - entry.fetchedAt };
   }
 
-  const result = await fetchPlatformSnapshot(handle, aggregate);
-  cached = {
+  const result = await fetchPlatformSnapshot(normalizedHandle, aggregate);
+  const payload: CachedPayload = {
     data: result.data,
     fetchedAt: result.fetchedAt,
     stale: result.stale,
     expiresAt: now + TTL_MS,
   };
 
-  return { data: cached.data, ageMs: now - cached.fetchedAt };
+  if (cachedByHandle.size >= MAX_CACHED_HANDLES && !cachedByHandle.has(cacheKey)) {
+    const oldestKey = cachedByHandle.keys().next().value;
+    if (oldestKey !== undefined) {
+      cachedByHandle.delete(oldestKey);
+    }
+  }
+  cachedByHandle.set(cacheKey, payload);
+
+  return { data: payload.data, ageMs: now - payload.fetchedAt };
 }
 
 /** Force the next `getDashboardData` call to hit the upstream API. */
-export function invalidateDashboardCache(): void {
-  cached = null;
+export function invalidateDashboardCache(handle?: string): void {
+  if (handle) {
+    cachedByHandle.delete(normalizeHandleKey(handle));
+    return;
+  }
+  cachedByHandle.clear();
 }

@@ -77,14 +77,20 @@ export interface CumulativePoint {
   total: number;
 }
 
-/** A point of the public rating progression curve. */
+/** A point of the public rating progression curve (and contest history row). */
 export interface RatingHistoryPoint {
   /** Unix seconds of the rating update. */
   at: number;
+  /** Public rating before the contest. */
+  oldRating: number;
   /** New public rating after the contest. */
   rating: number;
   /** Change from the previous rating (negative for a drop). */
   delta: number;
+  /** Final contest rank (1-based), null when unavailable. */
+  rank: number | null;
+  /** Unique problems solved live as a CONTESTANT in this contest. */
+  solvedInContest: number;
   /** Contest identifier for deep links, null when unavailable. */
   contestId: number | null;
   contestName: string;

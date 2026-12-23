@@ -1,39 +1,48 @@
 import { CodeforcesApiError } from "@/lib/codeforces/api";
 import { getDashboardData } from "@/lib/dashboard";
+import { isValidCodeforcesHandle } from "@/lib/handle-history";
 
-import { ActivityCalendar } from "@/components/charts/activity-calendar";
-import { ActivityHeatmap } from "@/components/charts/activity-heatmap";
-import { CumulativeProgressChart } from "@/components/charts/cumulative-progress-chart";
-import { WeeklyPerformanceChart } from "@/components/charts/weekly-performance-chart";
 import { DashboardError } from "@/components/dashboard/dashboard-error";
+import { DashboardTabs } from "@/components/dashboard/dashboard-tabs";
 import { FreshnessBar } from "@/components/dashboard/freshness-bar";
-import { LowerSections } from "@/components/dashboard/practice-section";
 import { ProfileCard } from "@/components/dashboard/profile-card";
-import { RecentOverview } from "@/components/dashboard/recent-overview";
+import { RecordHandleVisit } from "@/components/dashboard/record-handle-visit";
 
 /**
- * Server component: fetches the normalized dashboard payload and composes
- * the redesigned training-tracker layout:
- *
- *   1. Profile header (compact)      6. Difficulty progress
- *   2. Recent activity overview      7. Topic breakdown
- *   3. Activity heatmap (365d)       8. All-time statistics
- *   4. Monthly activity calendar     9. Rating progression
- *   5. Weekly performance           10. Recent solved problems
- *   — Problem solving progress between 5 and 6
- *
- * Layout: white bands for the personal "training" chapters, then a full-bleed
- * Studio Mist band for the deeper data chapters, per DESIGN.md. Each section
- * manages its own centered container so backgrounds can span the viewport.
+ * Server component: fetches the normalized dashboard payload, renders the
+ * always-visible profile header, and hands the statistics views off to the
+ * tabbed `DashboardTabs` layout.
  */
-export default async function Dashboard() {
+export default async function Dashboard({ handle }: { handle?: string }) {
+  const targetHandle = handle?.trim();
+
+  if (targetHandle && !isValidCodeforcesHandle(targetHandle)) {
+    return (
+      <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-6 lg:px-10 lg:py-12">
+        <DashboardError
+          handle={targetHandle}
+          notFound
+          message={`"${targetHandle}" is not a valid Codeforces handle.`}
+        />
+      </div>
+    );
+  }
+
   let data;
   let ageMs: number;
   try {
-    ({ data, ageMs } = await getDashboardData());
+    ({ data, ageMs } = await getDashboardData(targetHandle));
   } catch (error) {
     if (error instanceof CodeforcesApiError) {
-      return <DashboardError message={error.message} />;
+      return (
+        <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-6 lg:px-10 lg:py-12">
+          <DashboardError
+            handle={targetHandle}
+            notFound={error.status === 404}
+            message={error.message}
+          />
+        </div>
+      );
     }
     throw error;
   }
@@ -42,49 +51,32 @@ export default async function Dashboard() {
 
   return (
     <div>
-      {/* Personal training band — gallery white */}
+      <RecordHandleVisit
+        handle={profile.handle}
+        rank={profile.rankCurrent}
+        rating={profile.ratingCurrent}
+      />
+
+      {/* Profile header band — gallery white, always visible above the tabs */}
       <section
-        aria-label="Recent training activity"
-        className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-5 py-8 sm:px-6 lg:px-10 lg:py-12"
+        aria-label="Profile summary"
+        className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-5 py-6 sm:px-6 lg:px-10 lg:py-8"
       >
         <FreshnessBar ageMs={ageMs} stale={stale} />
 
-        {/* 1. Profile header (compact) */}
-        <ProfileCard profile={profile} />
-
-        {/* 2. Recent Activity Overview */}
-        <section aria-label="Recent activity overview">
-          <RecentOverview data={data} />
-        </section>
-
-        {/* 3. Activity heatmap — sits above the monthly calendar */}
-        <section aria-label="Activity heatmap">
-          <ActivityHeatmap days={data.activity} />
-        </section>
-
-        {/* 4 + 5. Monthly calendar and weekly performance side by side */}
-        <section
-          aria-label="Activity calendar and weekly performance"
-          className="grid grid-cols-1 gap-5 lg:grid-cols-2"
-        >
-          <ActivityCalendar
-            activity={data.activity}
-            solvedProblems={data.solvedProblems}
-          />
-          <WeeklyPerformanceChart
-            weeks={data.weeklyActivity}
-            lastWeekSameElapsed={data.lastWeekSameElapsed}
-          />
-        </section>
-
-        {/* Problem solving progress */}
-        <section aria-label="Problem solving progress">
-          <CumulativeProgressChart series={data.cumulative} />
-        </section>
+        <ProfileCard
+          profile={profile}
+          summary={{
+            uniqueSolved: data.uniqueSolved,
+            currentStreakDays: data.currentStreakDays,
+            longestStreakDays: data.longestStreakDays,
+            contestsCount: data.ratingHistory.length,
+          }}
+        />
       </section>
 
-      {/* Insights + all-time + recent problems (client, two bands) */}
-      <LowerSections data={data} />
+      {/* Tabbed statistics views */}
+      <DashboardTabs data={data} />
     </div>
   );
 }

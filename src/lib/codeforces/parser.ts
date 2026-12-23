@@ -146,22 +146,72 @@ export function buildIdentity(
   };
 }
 
-/** Map raw rating changes into the normalized progression curve. */
+/**
+ * Count unique problems accepted during live participation (`CONTESTANT`)
+ * per `contestId`.
+ */
+function buildContestSolvedCounts(
+  submissions: CodeforcesSubmission[],
+): Map<number, number> {
+  const solvedByContest = new Map<number, Set<string>>();
+
+  for (const submission of submissions) {
+    if (submission?.verdict !== ACCEPTED_VERDICT) continue;
+    if (submission.author?.participantType !== "CONTESTANT") continue;
+    const contestId = submission.contestId ?? submission.problem?.contestId;
+    if (typeof contestId !== "number") continue;
+    const key = problemKey(submission.problem);
+    if (!key) continue;
+
+    let set = solvedByContest.get(contestId);
+    if (!set) {
+      set = new Set<string>();
+      solvedByContest.set(contestId, set);
+    }
+    set.add(key);
+  }
+
+  const counts = new Map<number, number>();
+  for (const [contestId, set] of solvedByContest) {
+    counts.set(contestId, set.size);
+  }
+  return counts;
+}
+
+/** Map raw rating changes into the normalized progression curve and contest history. */
 export function buildRatingHistory(
   changes: CodeforcesRatingChange[],
+  submissions: CodeforcesSubmission[] = [],
 ): RatingHistoryPoint[] {
+  const solvedCounts = buildContestSolvedCounts(submissions);
+
   return changes
     .filter(
       (change) =>
         typeof change?.ratingUpdateTimeSeconds === "number" &&
         typeof change?.newRating === "number",
     )
-    .map((change) => ({
-      at: change.ratingUpdateTimeSeconds,
-      rating: change.newRating,
-      delta: change.newRating - (typeof change.oldRating === "number" ? change.oldRating : change.newRating),
-      contestId: typeof change.contestId === "number" ? change.contestId : null,
-      contestName: change.contestName,
-    }))
+    .map((change) => {
+      const oldRating =
+        typeof change.oldRating === "number"
+          ? change.oldRating
+          : change.newRating;
+      const contestId =
+        typeof change.contestId === "number" ? change.contestId : null;
+      return {
+        at: change.ratingUpdateTimeSeconds,
+        oldRating,
+        rating: change.newRating,
+        delta: change.newRating - oldRating,
+        rank:
+          typeof change.rank === "number" && change.rank > 0
+            ? change.rank
+            : null,
+        solvedInContest:
+          contestId != null ? (solvedCounts.get(contestId) ?? 0) : 0,
+        contestId,
+        contestName: change.contestName,
+      };
+    })
     .sort((a, b) => a.at - b.at);
 }

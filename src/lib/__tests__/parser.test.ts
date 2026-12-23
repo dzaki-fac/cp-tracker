@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { problemKey, buildSolvedProblems } from "@/lib/codeforces/parser";
-import type { CodeforcesSubmission } from "@/lib/codeforces/types";
+import {
+  problemKey,
+  buildRatingHistory,
+  buildSolvedProblems,
+} from "@/lib/codeforces/parser";
+import type {
+  CodeforcesRatingChange,
+  CodeforcesSubmission,
+} from "@/lib/codeforces/types";
 
 /** Factory for a raw Codeforces submission. */
 function submission(overrides: Partial<CodeforcesSubmission> & { id: number }) {
@@ -149,5 +156,67 @@ describe("buildSolvedProblems", () => {
       }),
     ]);
     expect(solved.map((p) => p.name)).toEqual(["Earlier", "Later"]);
+  });
+});
+
+describe("buildRatingHistory", () => {
+  it("preserves rank, oldRating, delta, and counts live CONTESTANT solves per contest", () => {
+    const changes: CodeforcesRatingChange[] = [
+      {
+        contestId: 2000,
+        contestName: "Codeforces Round 966 (Div. 3)",
+        handle: "alice",
+        rank: 420,
+        ratingUpdateTimeSeconds: 1_720_000_000,
+        oldRating: 1200,
+        newRating: 1285,
+      },
+    ];
+    const submissions: CodeforcesSubmission[] = [
+      submission({
+        id: 1,
+        contestId: 2000,
+        problem: { contestId: 2000, index: "A", name: "A" },
+        author: { participantType: "CONTESTANT" },
+        verdict: "OK",
+      }),
+      // Duplicate AC in same contest should only count once.
+      submission({
+        id: 2,
+        contestId: 2000,
+        problem: { contestId: 2000, index: "A", name: "A" },
+        author: { participantType: "CONTESTANT" },
+        verdict: "OK",
+      }),
+      // Upsolve in PRACTICE should not count as live contest solve.
+      submission({
+        id: 3,
+        contestId: 2000,
+        problem: { contestId: 2000, index: "B", name: "B" },
+        author: { participantType: "PRACTICE" },
+        verdict: "OK",
+      }),
+      // Second live problem solved.
+      submission({
+        id: 4,
+        contestId: 2000,
+        problem: { contestId: 2000, index: "C", name: "C" },
+        author: { participantType: "CONTESTANT" },
+        verdict: "OK",
+      }),
+    ];
+
+    const history = buildRatingHistory(changes, submissions);
+    expect(history).toHaveLength(1);
+    expect(history[0]).toEqual({
+      at: 1_720_000_000,
+      oldRating: 1200,
+      rating: 1285,
+      delta: 85,
+      rank: 420,
+      solvedInContest: 2,
+      contestId: 2000,
+      contestName: "Codeforces Round 966 (Div. 3)",
+    });
   });
 });

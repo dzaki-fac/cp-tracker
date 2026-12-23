@@ -147,18 +147,16 @@ export function RecentOverview({ data }: { data: DashboardData }) {
       </OverviewCard>
 
       <OverviewCard
-        label="Active days this week"
-        value={`${formatNumber(data.activeDaysThisWeek)} / ${formatNumber(data.elapsedDaysThisWeek)} days`}
-        caption={
-          data.elapsedDaysThisWeek < 7
-            ? "Week in progress (Mon–Sun)"
-            : "Monday–Sunday week"
-        }
+        label="Current streak"
+        value={`${formatNumber(data.currentStreakDays)} day${
+          data.currentStreakDays === 1 ? "" : "s"
+        }`}
+        caption={`Active this week: ${formatNumber(data.activeDaysThisWeek)} / ${formatNumber(data.elapsedDaysThisWeek)} days`}
         icon={Flame}
       >
-        <span className="text-[12px] leading-4 text-steel">
-          Current streak: {formatNumber(data.currentStreakDays)} day
-          {data.currentStreakDays === 1 ? "" : "s"}
+        <span className="numeric text-[12px] leading-4 text-steel">
+          Best streak: {formatNumber(data.longestStreakDays)} day
+          {data.longestStreakDays === 1 ? "" : "s"}
         </span>
       </OverviewCard>
 

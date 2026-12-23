@@ -18,10 +18,13 @@ export interface RefreshResult {
  * If Codeforces is unavailable, the snapshot cache keeps the dashboard usable
  * and reports `stale` so the UI can surface a freshness notice.
  */
-export async function refreshDashboard(): Promise<RefreshResult> {
-  invalidateDashboardCache();
+export async function refreshDashboard(
+  handle?: string,
+): Promise<RefreshResult> {
+  const targetHandle = handle?.trim() || undefined;
+  invalidateDashboardCache(targetHandle);
   try {
-    const { data } = await getDashboardData();
+    const { data } = await getDashboardData(targetHandle);
     return { ok: true, stale: data.stale };
   } catch {
     return { ok: false, stale: true };

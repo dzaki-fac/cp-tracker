@@ -6,9 +6,12 @@ import { getDashboardData } from "@/lib/dashboard";
  * UI consumes. Never exposes internal transport details — only the
  * platform-agnostic domain shape plus freshness metadata.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const handle = searchParams.get("handle")?.trim() || undefined;
+
   try {
-    const { data, ageMs } = await getDashboardData();
+    const { data, ageMs } = await getDashboardData(handle);
     return Response.json(
       { ...data, ageMs },
       {

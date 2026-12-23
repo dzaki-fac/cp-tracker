@@ -71,6 +71,19 @@ async function fetchEnvelope<T>(path: string): Promise<T> {
         );
       }
       if (!response.ok) {
+        if (response.status === 400) {
+          let comment: string | undefined;
+          try {
+            const body = (await response.json()) as CodeforcesEnvelope<T>;
+            comment = body.comment;
+          } catch {
+            // Ignore JSON parse errors on non-JSON error responses.
+          }
+          throw new CodeforcesApiError(
+            comment ?? "Invalid Codeforces handle or request.",
+            404,
+          );
+        }
         throw new CodeforcesApiError(
           `Codeforces API responded with HTTP ${response.status}.`,
           response.status >= 500 ? 503 : 502,
@@ -177,7 +190,8 @@ export async function fetchPlatformSnapshot<T>(
     submissions: CodeforcesSubmission[];
   }) => T,
 ): Promise<{ data: T; fetchedAt: number; stale: boolean }> {
-  const cached = inflight[handle] as
+  const cacheKey = handle.trim().toLowerCase();
+  const cached = inflight[cacheKey] as
     | Promise<{ data: T; fetchedAt: number; stale: boolean }>
     | undefined;
   if (cached) return cached;
@@ -192,10 +206,10 @@ export async function fetchPlatformSnapshot<T>(
 
       const data = aggregate({ user, ratingHistory, submissions });
       const fetchedAt = Date.now();
-      snapshotCache.set(handle, { data, fetchedAt });
+      snapshotCache.set(cacheKey, { data, fetchedAt });
       return { data, fetchedAt, stale: false };
     } catch (error) {
-      const snapshot = snapshotCache.get(handle);
+      const snapshot = snapshotCache.get(cacheKey);
       if (snapshot) {
         return {
           data: snapshot.data as T,
@@ -206,14 +220,14 @@ export async function fetchPlatformSnapshot<T>(
       throw error;
     }
   })().finally(() => {
-    delete inflight[handle];
+    delete inflight[cacheKey];
   });
 
-  inflight[handle] = promise;
+  inflight[cacheKey] = promise;
   return promise;
 }
 
 /** Drop the cached snapshot for a handle (used by the manual refresh action). */
 export function invalidateSnapshot(handle: string): void {
-  snapshotCache.delete(handle);
+  snapshotCache.delete(handle.trim().toLowerCase());
 }
