@@ -21,15 +21,16 @@ import {
   type ChartTooltipProps,
 } from "@/components/charts/chart-tooltip";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { dayKeyOffset } from "@/lib/statistics";
+import { performance } from "@/lib/overview";
 import { formatDayKey, formatNumber } from "@/lib/utils";
-import type { WeeklyActivityPoint } from "@/types/platform";
+import type { DailyActivity } from "@/types/platform";
 
 const ACCENT = "#0071e3"; // current week
 const MUTED = "#c9d6ea"; // completed weeks
 
 interface WeekPoint {
   weekStart: string;
+  end: string;
   label: string;
   count: number;
   inProgress: boolean;
@@ -39,7 +40,7 @@ function WeekTooltip({ active, payload }: ChartTooltipProps) {
   if (!active || !payload?.length) return null;
   const point = payload[0]?.payload as WeekPoint | undefined;
   if (!point) return null;
-  const end = dayKeyOffset(point.weekStart, -6);
+  const end = point.end;
   return (
     <ChartTooltipFrame>
       <ChartTooltipLabel>
@@ -49,7 +50,7 @@ function WeekTooltip({ active, payload }: ChartTooltipProps) {
         {formatNumber(point.count)} solved
       </ChartTooltipValue>
       {point.inProgress ? (
-        <div className="text-steel">Week in progress</div>
+        <div className="text-steel">Period in progress</div>
       ) : null}
     </ChartTooltipFrame>
   );
@@ -83,41 +84,15 @@ function shortWeekLabel(dayKey: string): string {
   }).format(new Date(`${dayKey}T00:00:00Z`));
 }
 
-interface WeeklyPerformanceChartProps {
-  weeks: WeeklyActivityPoint[];
-  /** Last week's count over the same elapsed span (fair baseline). */
-  lastWeekSameElapsed: number;
-}
-
-/**
- * Weekly Performance — unique problems first solved per week over the last
- * 8 weeks (Monday-start). The current week is highlighted in blue; while it
- * is still in progress the summary compares it with the equivalent elapsed
- * span of last week, never with the full week, so the comparison stays fair.
- */
-export function WeeklyPerformanceChart({
-  weeks,
-  lastWeekSameElapsed,
-}: WeeklyPerformanceChartProps) {
-  const data = useMemo<WeekPoint[]>(
-    () =>
-      weeks.map((week) => ({
-        weekStart: week.weekStart,
-        label: shortWeekLabel(week.weekStart),
-        count: week.count,
-        inProgress: week.inProgress,
-      })),
-    [weeks],
-  );
-
-  const current = weeks.find((w) => w.isCurrent);
-  const previous = weeks.filter((w) => !w.isCurrent).at(-1);
-  const inProgress = current?.inProgress ?? false;
-
-  // Fair baseline: while the current week is incomplete, compare with the
-  // same span of last week instead of its full total.
-  const lastWeekBaseline = inProgress ? lastWeekSameElapsed : previous?.count ?? 0;
-  const wow = current != null ? current.count - lastWeekBaseline : null;
+export function WeeklyPerformanceChart({ days, today }: { days: DailyActivity[]; today: string }) {
+  const { unit, points } = useMemo(() => performance(days), [days]);
+  const title = { day: "Daily", week: "Weekly", month: "Monthly", year: "Yearly" }[unit];
+  const data: WeekPoint[] = points.map(({ start, end, count }) => ({
+    weekStart: start, end, count, inProgress: end === today,
+    label: unit === "year" ? start.slice(0, 4) : unit === "month"
+      ? new Date(start).toLocaleString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" })
+      : shortWeekLabel(start),
+  }));
 
   const maxCount = data.reduce((max, point) => Math.max(max, point.count), 0);
   const yTop = Math.max(1, Math.ceil(maxCount / 2) * 2);
@@ -127,9 +102,9 @@ export function WeeklyPerformanceChart({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <CalendarRange className="size-4 text-steel" aria-hidden />
-          Weekly performance
+          {title} performance
         </CardTitle>
-        <CardDescription>Unique problems first solved per week</CardDescription>
+        <CardDescription>Unique problems first solved per {unit}</CardDescription>
       </CardHeader>
 
       {/* The chart grows to fill the card's leftover height (the card
@@ -140,7 +115,7 @@ export function WeeklyPerformanceChart({
       <div className="relative min-h-40 w-full flex-1">
         {data.every((point) => point.count === 0) ? (
           <div className="flex h-full items-center justify-center rounded-[10px] text-[14px] text-steel">
-            No weekly activity yet.
+            No solves in this period.
           </div>
         ) : (
           <div className="absolute inset-0 py-1">
@@ -155,7 +130,7 @@ export function WeeklyPerformanceChart({
                 tick={{ fontSize: 10, fill: "#707070" }}
                 tickLine={false}
                 axisLine={{ stroke: "#d6d6d6" }}
-                interval={0}
+                interval="preserveStartEnd"
                 angle={-35}
                 textAnchor="end"
                 height={32}
@@ -180,10 +155,10 @@ export function WeeklyPerformanceChart({
                 {data.map((point) => (
                   <Cell
                     key={point.weekStart}
-                    fill={point.inProgress || point.weekStart === current?.weekStart ? ACCENT : MUTED}
+                    fill={point.weekStart === data.at(-1)?.weekStart ? ACCENT : MUTED}
                   />
                 ))}
-                <LabelList dataKey="count" content={<CountLabel />} />
+                {data.length <= 14 && <LabelList dataKey="count" content={<CountLabel />} />}
               </Bar>
             </BarChart>
             </ResponsiveContainer>
@@ -191,50 +166,6 @@ export function WeeklyPerformanceChart({
         )}
       </div>
 
-      {/* Compact week-over-week summary */}
-      <div className="mt-auto grid grid-cols-3 gap-3 border-t border-hairline-silver pt-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[11px] leading-4 text-steel">This week</span>
-          <span className="numeric text-[15px] leading-[1.2] font-semibold text-ink">
-            {formatNumber(current?.count ?? 0)}
-          </span>
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[11px] leading-4 text-steel">
-            Last week{inProgress ? " · same span" : ""}
-          </span>
-          <span className="numeric text-[15px] leading-[1.2] font-semibold text-ink">
-            {formatNumber(lastWeekBaseline)}
-          </span>
-          {!inProgress ? null : (
-            <span className="numeric text-[11px] leading-4 text-steel">
-              full week: {formatNumber(previous?.count ?? 0)}
-            </span>
-          )}
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[11px] leading-4 text-steel">Change</span>
-          <span
-            className="numeric text-[15px] leading-[1.2] font-semibold"
-            style={{
-              color:
-                wow == null
-                  ? "#86868b"
-                  : wow > 0
-                    ? "#00a900"
-                    : wow < 0
-                      ? "#d0342c"
-                      : "#86868b",
-            }}
-          >
-            {wow == null
-              ? "—"
-              : wow === 0
-                ? "±0"
-                : `${wow > 0 ? "+" : "−"}${formatNumber(Math.abs(wow))}`}
-          </span>
-        </div>
-      </div>
     </Card>
   );
 }

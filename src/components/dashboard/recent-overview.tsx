@@ -1,3 +1,13 @@
+import { useMemo } from "react";
+import { useSearchParams } from "next/navigation";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ActivityCalendar } from "@/components/charts/activity-calendar";
+import { ActivityHeatmap } from "@/components/charts/activity-heatmap";
+import { WeeklyPerformanceChart } from "@/components/charts/weekly-performance-chart";
+import { comparison, modes, movePeriod, periodFor, summarize, validDate, type Period } from "@/lib/overview";
+import { dayKeyDiff, dayKeyOffset } from "@/lib/statistics";
+import { formatDayKey } from "@/lib/utils";
+
 import type { LucideIcon } from "lucide-react";
 import {
   CalendarDays,
@@ -84,102 +94,113 @@ function OverviewCard({
   );
 }
 
-/** Percentage change vs a previous value; null when no baseline exists. */
-function percentChange(current: number, previous: number): number | null {
-  if (previous <= 0) return current > 0 ? null : 0;
-  return Math.round(((current - previous) / previous) * 100);
+function dates(p: Period) {
+  return formatDayKey(p.start) + " - " + formatDayKey(p.end);
 }
 
-/**
- * Recent Activity Overview — the four primary "how am I doing lately" cards,
- * all computed in the display timezone from unique first-solves.
- */
+function title(p: Period) {
+  if (p.mode === "year") return p.start.slice(0, 4);
+  if (p.mode === "month") return new Date(p.start).toLocaleString("en-US", {
+    month: "long", year: "numeric", timeZone: "UTC",
+  });
+  return dates(p);
+}
+
+const arrow = "rounded-full p-2 hover:bg-studio-mist disabled:opacity-30";
+const field = "min-w-0 rounded-lg border border-control-gray px-2 py-1.5";
+
 export function RecentOverview({ data }: { data: DashboardData }) {
-  const weekDelta = data.solvedThisWeek - data.lastWeekSameElapsed;
-  const monthDelta = data.solvedLast30Days - data.solvedPrev30Days;
-  const weekPercent = percentChange(data.solvedThisWeek, data.lastWeekSameElapsed);
-  const monthPercent = percentChange(data.solvedLast30Days, data.solvedPrev30Days);
+  const today = data.activity.at(-1)!.date;
+  const params = useSearchParams();
+  const mode = modes.find(m => m === params.get("period")) ?? "year";
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
+  const start = validDate(from, today) ? from : today;
+  const p = useMemo(() => periodFor(mode, start, today,
+    validDate(to, today) && to >= start ? to : start), [mode, start, today, to]);
+  const prev = useMemo(() => comparison(p, today), [p, today]);
+  const current = useMemo(() => summarize(data.solvedProblems, p), [data.solvedProblems, p]);
+  const baseline = useMemo(() => summarize(data.solvedProblems, prev), [data.solvedProblems, prev]);
 
-  const difficultyDelta =
-    data.avgDifficultyLast30Days != null && data.avgDifficultyPrev30Days != null
-      ? data.avgDifficultyLast30Days - data.avgDifficultyPrev30Days
-      : null;
+  function select(range: Period) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("period", range.mode);
+    url.searchParams.set("from", range.start);
+    if (range.mode === "custom") url.searchParams.set("to", range.end);
+    else url.searchParams.delete("to");
+    window.history.replaceState(null, "", url);
+  }
 
-  const weekCaption =
-    data.elapsedDaysThisWeek < 7
-      ? `vs same span last week (of ${data.elapsedDaysThisWeek} day${data.elapsedDaysThisWeek === 1 ? "" : "s"} elapsed)`
-      : "vs last week (full week)";
+  const metrics = [
+    { label: "Problems solved", icon: CheckCircle2, value: current.total, before: baseline.total },
+    { label: "Active days", icon: CalendarDays, value: current.active, before: baseline.active },
+    { label: "Best streak", icon: Flame, value: current.streak, before: baseline.streak },
+    { label: "Avg difficulty", icon: Gauge, value: current.difficulty, before: baseline.difficulty },
+  ];
+  const back = movePeriod(p, -1, today);
+  const key = p.start + ":" + p.end;
 
   return (
-    <div className="grid grid-cols-2 gap-5 lg:grid-cols-4">
-      <OverviewCard
-        label="Solved this week"
-        value={formatNumber(data.solvedThisWeek)}
-        caption={weekCaption}
-        icon={CheckCircle2}
-      >
-        <DeltaRow
-          delta={weekDelta}
-          suffix=""
-          emptyLabel={`+${formatNumber(data.solvedThisWeek)} this week`}
+    <>
+      <div className="flex flex-col gap-3 text-[13px]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex rounded-full bg-studio-mist p-1">
+            {modes.map(m => (
+              <button key={m} aria-pressed={mode === m}
+                className="rounded-full px-3 py-1.5 capitalize text-slate aria-pressed:bg-white aria-pressed:text-ink aria-pressed:shadow-sm"
+                onClick={() => select(m === "custom" ? { ...p, mode: m } : periodFor(m, p.end, today))}>
+                {m}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <button className={arrow} aria-label="Previous period" disabled={back.start < "1970-01-01"}
+              onClick={() => select(back)}><ChevronLeft size={16} /></button>
+            <span className="text-center font-medium" aria-live="polite">{mode === "custom" ? "Custom range" : title(p)}</span>
+            <button className={arrow} aria-label="Next period" disabled={p.end === today}
+              onClick={() => select(movePeriod(p, 1, today))}><ChevronRight size={16} /></button>
+            <button className="px-2 text-apple-blue" onClick={() => select(mode === "custom"
+              ? periodFor(mode, dayKeyOffset(today, dayKeyDiff(p.start, p.end)), today, today)
+              : periodFor(mode, today, today))}>Today</button>
+          </div>
+        </div>
+        {mode === "custom" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="date" aria-label="Start date" className={field} min="1970-01-01" max={today}
+              value={p.start} onChange={({ target: { value } }) => {
+                if (validDate(value, today)) select({ ...p, start: value, end: value > p.end ? value : p.end });
+              }} />
+            <span>to</span>
+            <input type="date" aria-label="End date" className={field} min={p.start} max={today}
+              value={p.end} onChange={({ target: { value } }) => {
+                if (validDate(value, today) && value >= p.start) select({ ...p, end: value });
+              }} />
+          </div>
+        )}
+        <p className="text-xs text-slate">{dates(p)} vs {dates(prev)} (WIB)</p>
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {metrics.map(({ label, icon, value, before }) => (
+          <OverviewCard key={label} label={label} icon={icon}
+            value={value == null ? "—" : formatNumber(value)}
+            caption={icon === Gauge ? "Rated problems only" : undefined}>
+            <DeltaRow delta={value == null || before == null ? null : value - before}
+              suffix={icon === Flame || icon === CalendarDays ? " days" : ""}
+              emptyLabel="No rating comparison" />
+          </OverviewCard>
+        ))}
+      </div>
+      <ActivityHeatmap key={key} days={current.days} onMonth={date => select(periodFor("month", date, today))} />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <ActivityCalendar
+          key={mode + ":" + key}
+          activity={current.days}
+          todayKey={today}
+          initialMonth={mode === "year" ? p.start.slice(0, 4) + today.slice(4, 7) : undefined}
+          solvedProblems={current.solved}
         />
-        {weekPercent != null && weekDelta !== 0 ? (
-          <span className="text-[12px] leading-4 text-steel">
-            {weekPercent > 0 ? "+" : "−"}
-            {formatNumber(Math.abs(weekPercent))}% WoW
-          </span>
-        ) : null}
-      </OverviewCard>
-
-      <OverviewCard
-        label="Solved in last 30 days"
-        value={formatNumber(data.solvedLast30Days)}
-        caption="vs the preceding 30 days"
-        icon={CalendarDays}
-      >
-        <DeltaRow delta={monthDelta} suffix="" emptyLabel="First 30-day period" />
-        {monthPercent != null && monthDelta !== 0 ? (
-          <span className="text-[12px] leading-4 text-steel">
-            {monthPercent > 0 ? "+" : "−"}
-            {formatNumber(Math.abs(monthPercent))}% change
-          </span>
-        ) : null}
-      </OverviewCard>
-
-      <OverviewCard
-        label="Current streak"
-        value={`${formatNumber(data.currentStreakDays)} day${
-          data.currentStreakDays === 1 ? "" : "s"
-        }`}
-        caption={`Active this week: ${formatNumber(data.activeDaysThisWeek)} / ${formatNumber(data.elapsedDaysThisWeek)} days`}
-        icon={Flame}
-      >
-        <span className="numeric text-[12px] leading-4 text-steel">
-          Best streak: {formatNumber(data.longestStreakDays)} day
-          {data.longestStreakDays === 1 ? "" : "s"}
-        </span>
-      </OverviewCard>
-
-      <OverviewCard
-        label="Avg difficulty (30 days)"
-        value={
-          data.avgDifficultyLast30Days == null
-            ? "N/A"
-            : formatNumber(data.avgDifficultyLast30Days)
-        }
-        caption="Rated problems only"
-        icon={Gauge}
-      >
-        <DeltaRow
-          delta={difficultyDelta}
-          suffix=" pts"
-          emptyLabel={
-            data.avgDifficultyLast30Days == null
-              ? "No rated problems yet"
-              : "First 30-day period"
-          }
-        />
-      </OverviewCard>
-    </div>
+        <WeeklyPerformanceChart days={current.days} today={today} />
+      </div>
+    </>
   );
 }

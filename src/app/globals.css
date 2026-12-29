@@ -75,6 +75,16 @@ body {
   }
 }
 
+/* Keep keyboard focus visible without outlining the plot on pointer clicks. */
+:is(.recharts-wrapper, .recharts-wrapper svg, .recharts-wrapper svg *):focus:not(:focus-visible) {
+  outline: none;
+}
+
+:is(.recharts-wrapper, .recharts-wrapper svg, .recharts-wrapper svg *):focus-visible {
+  outline: 2px solid var(--color-apple-blue);
+  outline-offset: -2px;
+}
+
 .skeleton {
   background: var(--color-control-gray);
   border-radius: var(--radius-control);

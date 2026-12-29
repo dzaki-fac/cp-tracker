@@ -1,10 +1,17 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { CalendarRange, ExternalLink } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { getRankColor } from "@/lib/cf-rank";
 import { computeStreaks, dayKeyFromUnix } from "@/lib/statistics";
@@ -34,25 +41,21 @@ function monthTitle(dayKey: string): string {
 }
 
 interface ActivityCalendarProps {
+  todayKey: string;
+  initialMonth?: string;
   /** Ascending zero-filled daily activity (server-side, display timezone). */
   activity: DailyActivity[];
   solvedProblems: SolvedProblem[];
 }
 
-/**
- * Monthly activity calendar covering the current month, starting at the 1st
- * (day keys are computed server-side in the display timezone; the last entry
- * of `activity` is "today", so no client clock is needed). Each past/today
- * cell opens a popover listing the unique problems first solved that day;
- * future days of the month render as quiet, non-interactive placeholders.
- */
 export function ActivityCalendar({
-  activity,
-  solvedProblems,
+  activity, solvedProblems, todayKey, initialMonth,
 }: ActivityCalendarProps) {
-  // "Today" comes from the server-built activity array — hydration-safe.
-  const todayKey = activity[activity.length - 1]?.date ?? "";
-  const month = todayKey.slice(0, 7); // "YYYY-MM"
+  const months = useMemo(
+    () => [...new Set(activity.map(day => day.date.slice(0, 7)))],
+    [activity],
+  );
+  const [month, setMonth] = useState(initialMonth ?? months[0]);
 
   // Counts for every day of the displayed month, straight from activity.
   const byDay = useMemo(() => {
@@ -99,7 +102,7 @@ export function ActivityCalendar({
     return out;
   }, [month]);
 
-  // Month-to-date summary (today inclusive).
+  // Selected month summary (today inclusive).
   const summary = useMemo(() => {
     const days = [...byDay.values()].filter((day) => day.date <= todayKey);
     const total = days.reduce((sum, day) => sum + day.count, 0);
@@ -117,8 +120,8 @@ export function ActivityCalendar({
   }, [byDay, todayKey]);
 
   const summaryItems = [
-    { label: "Solved this month", value: formatNumber(summary.total) },
-    { label: "Active days", value: `${formatNumber(summary.activeDays)} / ${formatNumber(Number(todayKey.slice(8)))}` },
+    { label: "Solved", value: formatNumber(summary.total) },
+    { label: "Active days", value: `${formatNumber(summary.activeDays)} / ${formatNumber(byDay.size)}` },
     {
       label: "Avg per active day",
       value: summary.avgPerActiveDay > 0 ? summary.avgPerActiveDay.toFixed(1) : "—",
@@ -134,7 +137,23 @@ export function ActivityCalendar({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <CalendarRange className="size-4 text-steel" aria-hidden />
-          {todayKey ? monthTitle(todayKey) : "Activity"}
+          {months.length === 1 ? monthTitle(month + "-01") : (
+            <Select value={month} onValueChange={setMonth}>
+              <SelectTrigger
+                aria-label="Calendar month"
+                className="h-8 min-w-40 border-control-gray font-medium"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start" collisionPadding={12}>
+                {months.map(m => (
+                  <SelectItem key={m} value={m}>
+                    {monthTitle(m + "-01")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </CardTitle>
         <CardDescription>
           Unique problems first solved per day — click a date for details
@@ -157,10 +176,10 @@ export function ActivityCalendar({
             const day = byDay.get(date);
             const count = day?.count ?? 0;
             const isToday = date === todayKey;
-            const isFuture = date > todayKey;
+            const outsidePeriod = !day;
             const dayProblems = problemsByDay.get(date) ?? [];
 
-            if (isFuture) {
+            if (outsidePeriod) {
               return (
                 <div
                   key={date}
@@ -293,7 +312,7 @@ export function ActivityCalendar({
         )}
       </div>
 
-      {/* Month-to-date summary */}
+      {/* Selected month summary */}
       <div className="mt-auto grid grid-cols-2 gap-x-4 gap-y-3 border-t border-hairline-silver pt-4 sm:grid-cols-4">
         {summaryItems.map((item) => (
           <div key={item.label} className="flex flex-col gap-0.5">

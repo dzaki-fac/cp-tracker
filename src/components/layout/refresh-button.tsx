@@ -49,7 +49,7 @@ export function RefreshButton({
         className={`size-3.5 ${isPending ? "animate-spin" : ""}`}
         aria-hidden
       />
-      {isPending ? "Refreshing…" : label}
+      <span className="hidden sm:inline">{isPending ? "Refreshing…" : label}</span>
     </Button>
   );
 }

@@ -40,7 +40,7 @@ interface TooltipState {
 
 /**
  * GitHub-style activity heatmap of unique problems first solved each day,
- * covering the last 365 days. Day bucketing happens server-side in
+ * covering the selected period. Day bucketing happens in
  * Asia/Jakarta (see lib/statistics.ts); this component only renders.
  *
  * The cell size adapts to the card width so the year of week columns fills
@@ -49,7 +49,7 @@ interface TooltipState {
  * auto-scrolls to the right (most recent days) on mount. Every day cell is
  * focusable and shows its tooltip on hover or keyboard focus.
  */
-export function ActivityHeatmap({ days }: { days: DailyActivity[] }) {
+export function ActivityHeatmap({ days, onMonth }: { days: DailyActivity[]; onMonth: (date: string) => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   // Server render starts with the previous fixed size; measured below.
@@ -141,6 +141,28 @@ export function ActivityHeatmap({ days }: { days: DailyActivity[] }) {
       )
     : 0;
 
+  if (days.length <= 42) {
+    return (
+      <Card className="flex flex-col gap-3 p-6">
+        <CardTitle className="flex items-center gap-2">
+          <Flame className="size-4 text-steel" aria-hidden />
+          Activity
+        </CardTitle>
+        <div className="flex gap-1 overflow-x-auto pb-1">
+          {days.map(({ date, count }) => (
+            <button key={date} title={formatDayKey(date) + ": " + count + " solved"}
+              aria-label={formatDayKey(date) + ": " + count + " solved. View month"}
+              onClick={() => onMonth(date)}
+              className="flex min-w-5 flex-1 flex-col items-center gap-1 text-[11px] text-slate">
+              <span className="h-6 w-full rounded-md" style={{ background: LEVELS[levelForCount(count)] }} />
+              {Number(date.slice(8))}
+            </button>
+          ))}
+        </div>
+      </Card>
+    );
+  }
+
   return (
     <Card className="flex flex-col gap-5 p-7">
       <CardHeader>
@@ -164,13 +186,14 @@ export function ActivityHeatmap({ days }: { days: DailyActivity[] }) {
             <div className="relative" style={{ height: 14 }}>
               {columns.map((col, i) =>
                 col.monthLabel ? (
-                  <span
+                  <button
+                    onClick={() => onMonth(col.cells.find(day => day !== null)!.date)}
                     key={`m-${i}`}
                     className="absolute top-0 whitespace-nowrap text-[11px] leading-[14px] text-steel"
-                    style={{ left: LABEL_GUTTER + i * step }}
+                    style={{ left: i * step }}
                   >
                     {col.monthLabel}
-                  </span>
+                  </button>
                 ) : null,
               )}
             </div>

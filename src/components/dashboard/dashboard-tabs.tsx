@@ -3,13 +3,10 @@
 import { useMemo, useRef, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
 
-import { ActivityCalendar } from "@/components/charts/activity-calendar";
-import { ActivityHeatmap } from "@/components/charts/activity-heatmap";
 import { CumulativeProgressChart } from "@/components/charts/cumulative-progress-chart";
 import { DifficultyProgressChart } from "@/components/charts/difficulty-progress-chart";
 import { RatingDistributionChart } from "@/components/charts/rating-distribution-chart";
 import { RatingTrendCard } from "@/components/charts/rating-trend-card";
-import { WeeklyPerformanceChart } from "@/components/charts/weekly-performance-chart";
 import { AllTimeStats } from "@/components/dashboard/all-time-stats";
 import { ContestHistoryCard } from "@/components/dashboard/contest-history-card";
 import { RecentOverview } from "@/components/dashboard/recent-overview";
@@ -143,17 +140,6 @@ export function DashboardTabs({ data }: DashboardTabsProps) {
               className="flex flex-col gap-5"
             >
               <RecentOverview data={data} />
-              <ActivityHeatmap days={data.activity} />
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                <ActivityCalendar
-                  activity={data.activity}
-                  solvedProblems={data.solvedProblems}
-                />
-                <WeeklyPerformanceChart
-                  weeks={data.weeklyActivity}
-                  lastWeekSameElapsed={data.lastWeekSameElapsed}
-                />
-              </div>
               <AllTimeStats data={data} />
             </div>
           ) : null}

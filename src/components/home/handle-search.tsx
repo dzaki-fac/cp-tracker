@@ -34,7 +34,7 @@ import { formatNumber } from "@/lib/utils";
  * - Supports ArrowUp / ArrowDown / Enter / Escape keyboard navigation.
  * - Navigates to `/<handle>` on submit or suggestion click.
  */
-export function HandleSearch() {
+export function HandleSearch({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -57,20 +57,21 @@ export function HandleSearch() {
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)
       ) {
+        if (compact) setError(null);
         setOpen(false);
         setActiveIndex(-1);
       }
     };
     document.addEventListener("mousedown", handlePointerDown);
     return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, []);
+  }, [compact]);
 
   const suggestions = useMemo(
     () => filterHandleHistory(history, query).slice(0, 8),
     [history, query],
   );
 
-  const showDropdown = open && suggestions.length > 0;
+  const showDropdown = open && !error && suggestions.length > 0;
 
   const navigateToHandle = (rawHandle: string) => {
     const normalized = normalizeHandleInput(rawHandle);
@@ -149,17 +150,28 @@ export function HandleSearch() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
+    <div className={compact ? "relative w-36 min-w-0 sm:w-48" : "mx-auto flex w-full max-w-xl flex-col gap-5"}>
       <div ref={containerRef} className="relative">
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="flex items-center gap-2 rounded-pill border border-steel bg-gallery-white py-1.5 pr-1.5 pl-4 transition-colors focus-within:border-apple-blue focus-within:ring-2 focus-within:ring-apple-blue/25 hover:border-slate"
+          className={`flex items-center rounded-pill border border-steel bg-gallery-white transition-colors focus-within:border-apple-blue focus-within:ring-2 focus-within:ring-apple-blue/25 hover:border-slate ${compact ? "h-8 gap-1 pr-2" : "gap-2 py-1.5 pr-1.5 pl-4"}`}
         >
-          <Search
-            className="size-4 shrink-0 text-steel"
-            aria-hidden
-          />
+          {compact ? (
+            <button
+              type={query.trim() ? "submit" : "button"}
+              onClick={query.trim() ? undefined : () => {
+                inputRef.current?.focus();
+                setOpen(true);
+              }}
+              disabled={isPending}
+              aria-label={query.trim() ? "Open profile" : "Search handles"}
+              className="grid size-8 shrink-0 place-items-center rounded-full text-slate hover:text-apple-blue">
+              {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Search className="size-3.5" />}
+            </button>
+          ) : (
+            <Search className="size-4 shrink-0 text-steel" aria-hidden />
+          )}
           <input
             ref={inputRef}
             type="text"
@@ -172,7 +184,7 @@ export function HandleSearch() {
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={handleKeyDown}
-            placeholder="Enter Codeforces handle (e.g. tourist)"
+            placeholder={compact ? "Switch handle" : "Enter Codeforces handle (e.g. tourist)"}
             aria-label="Codeforces handle"
             aria-autocomplete="list"
             aria-expanded={showDropdown}
@@ -188,9 +200,9 @@ export function HandleSearch() {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            autoFocus
+            autoFocus={!compact}
             disabled={isPending}
-            className="h-9 w-full min-w-0 bg-transparent text-[15px] leading-[1.3] text-ink outline-none placeholder:text-steel disabled:opacity-60"
+            className={`w-full min-w-0 bg-transparent leading-[1.3] text-ink outline-none disabled:opacity-60 ${compact ? "h-7 text-[13px] placeholder:text-slate" : "h-9 text-[15px] placeholder:text-steel"}`}
           />
 
           {query.length > 0 && !isPending ? (
@@ -209,6 +221,7 @@ export function HandleSearch() {
             </button>
           ) : null}
 
+          {!compact && (
           <button
             type="submit"
             disabled={isPending}
@@ -226,6 +239,7 @@ export function HandleSearch() {
               </>
             )}
           </button>
+          )}
         </form>
 
         {showDropdown ? (
@@ -233,7 +247,7 @@ export function HandleSearch() {
             id={listboxId}
             role="listbox"
             aria-label="Recent Codeforces handles"
-            className="absolute top-[calc(100%+8px)] right-0 left-0 z-30 overflow-hidden rounded-[20px] border border-hairline-silver bg-gallery-white"
+            className={`absolute top-[calc(100%+8px)] z-30 overflow-hidden rounded-[20px] border border-hairline-silver bg-gallery-white ${compact ? "right-0 w-60 shadow-lg sm:w-72" : "inset-x-0"}`}
           >
             <div className="flex items-center justify-between border-b border-control-gray px-4 py-2 text-[11px] leading-4 text-steel">
               <span>
@@ -311,12 +325,12 @@ export function HandleSearch() {
       </div>
 
       {error ? (
-        <p role="alert" className="text-center text-[13px] leading-4 text-launch-orange">
+        <p role="alert" className={compact ? "absolute right-0 top-10 w-60 rounded-xl border border-control-gray bg-white p-3 text-xs text-launch-orange shadow-lg" : "text-center text-[13px] leading-4 text-launch-orange"}>
           {error}
         </p>
       ) : null}
 
-      {history.length > 0 ? (
+      {!compact && history.length > 0 ? (
         <div className="flex flex-col items-center gap-2.5">
           <div className="flex items-center gap-2 text-[12px] leading-4 text-steel">
             <span>Recent</span>
@@ -356,12 +370,12 @@ export function HandleSearch() {
         </div>
       ) : null}
 
-      <p className="text-center text-[12px] leading-5 text-steel">
+      {!compact && <p className="text-center text-[12px] leading-5 text-steel">
         You can also open any profile directly via{" "}
         <code className="rounded-md bg-studio-mist px-1.5 py-0.5 font-mono text-[11px] text-slate">
           /&lt;handle&gt;
         </code>
-      </p>
+      </p>}
     </div>
   );
 }
